@@ -1,31 +1,29 @@
-# Household Ledger 0.2
+# Household Ledger 0.3
 
-An iPhone-friendly household spending tracker. This update adds a local, store-specific product-name learning system while preserving the existing purchase database.
+## Additions
+- Products tab with barcode entry and camera scanning.
+- Barcode lookup through Open Food Facts via the included Cloudflare Worker proxy.
+- Save product name, brand, package size, barcode, category, and parsed quantity locally.
+- Record purchases against saved products.
+- Display recorded purchase count, latest price/store/date, lowest recorded price, and approximate unit price.
+- Product records are included in JSON backups.
 
-## What is new in 0.2
-- Store selector for Walmart, Kroger, Fresh Thyme, Target, Amazon, and Other. The app can try to detect the store from receipt text; you can override it.
-- Product-name cleanup for a few common receipt abbreviations (for example, `GV` on a Walmart receipt). This is intentionally conservative and is not a live retailer catalog lookup.
-- Review fields for product name, brand, package size, price, and category.
-- When you correct a receipt description, the app saves a store-specific match locally. The same receipt wording from that store can then be recognized on future receipts.
-- Purchase history keeps the original receipt wording as well as the product name you confirmed.
-- A Learned product names section shows the corrections the app has learned.
-- JSON backup now includes purchases and learned product matches. CSV export remains available.
+## One-time product lookup setup
+1. Create a free Cloudflare account and open Workers & Pages.
+2. Create a Worker, paste the contents of `worker.js`, and deploy it.
+3. Copy the Worker HTTPS URL (ending in `workers.dev`).
+4. In Household Ledger > Products, paste that URL into "Product lookup service URL" and tap "Save lookup URL".
 
-## Existing data
-The app keeps the same IndexedDB database name (`household-ledger-db`) and existing `purchases` object store. It upgrades the database to add a separate `product-aliases` store; it does not clear or replace existing purchases. Keep the GitHub Pages site address and path unchanged when updating the files so Safari continues using the same local database.
+The Worker forwards only the barcode lookup to Open Food Facts and sets the required identifying User-Agent. It does not receive receipts or purchase history. Its CORS policy is open because it serves this personal static app; do not add secrets to the Worker.
 
 ## Privacy and limitations
-- Purchase records, product corrections, and receipt OCR stay in the browser's local database. The app does not send receipt images or household spending records to retailer APIs.
-- OCR still uses Tesseract.js loaded from a CDN. The library and language data require an internet connection when not cached.
-- Store detection is based on text printed on the receipt and may need manual correction.
-- Product matching in this version is based on your own saved corrections and a small set of safe abbreviation rules. It does not yet connect to Walmart, Kroger, Fresh Thyme, Target, or Amazon product catalogs.
-- A JSON backup is important: clearing Safari website data, changing browser/device, or losing the phone can remove local data.
+- Purchases, learned aliases, and saved product records remain in this browser's IndexedDB on this device.
+- A barcode lookup sends the barcode to Open Food Facts through your Worker. It does not send receipts or purchase history.
+- Product lookup requires an internet connection. Not every product is in the catalog.
+- Camera scanning requires HTTPS and camera permission. If scanning fails, type the barcode manually.
+- Open Food Facts data is subject to its Open Database License, including attribution and share-alike conditions. This prototype performs individual lookups and does not bulk-copy the database.
+- This prototype does not directly connect to Walmart, Kroger, Fresh Thyme, Target, or Amazon retailer APIs.
+- Export a JSON backup regularly. Clearing website data or losing the device can remove local records.
 
-## Update the GitHub Pages app
-1. Download and extract this ZIP.
-2. In your existing `household-ledger` GitHub repository, replace `index.html`, `manifest.json`, `sw.js`, and `README.md` with the versions from this folder.
-3. Commit the changes.
-4. Close any other open Household Ledger tabs/app windows, then open the same app on your iPhone and refresh/reopen it.
-5. Check that your existing purchase history is still present before continuing.
-
-Do not create a new repository or change the published site address. The local database upgrade should retain your existing purchase records.
+## Deploy the app
+Replace `index.html`, `manifest.json`, `sw.js`, and `README.md` in the existing GitHub Pages repository. Keep the same repository and site URL. Deploy `worker.js` separately to Cloudflare Workers. The IndexedDB database name and existing purchase/alias stores are preserved; a new `products` store is added through a versioned database upgrade.

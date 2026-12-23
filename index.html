@@ -31,6 +31,7 @@ small{font-size:11px;color:#68766f}.note{background:#fff7df;padding:12px;border-
 <button id="tabDash" class="secondary" onclick="show('dash')">Overview</button>
 <button id="tabReceipt" onclick="show('receipt')">Scan receipt</button>
 <button id="tabItems" class="secondary" onclick="show('items')">Purchases</button>
+<button id="tabProducts" class="secondary" onclick="show('products')">Products</button>
 </div>
 
 <section id="dash">
@@ -71,22 +72,39 @@ small{font-size:11px;color:#68766f}.note{background:#fff7df;padding:12px;border-
 </section>
 
 <section id="items" class="hidden"><div class="card"><h2>Purchase history</h2><div id="allItems" class="muted">No purchases yet.</div></div><div class="card"><h2>Learned product names</h2><p class="muted">When you correct a receipt description, Household Ledger remembers the name for that store on this device.</p><div id="learnedItems" class="muted">No saved product matches yet.</div></div></section>
+<section id="products" class="hidden">
+<div class="card"><h2>Find a product</h2>
+<p class="muted">Scan a barcode with your camera or type the numbers. Product lookups use Open Food Facts. Only the barcode is sent for lookup; your receipts and purchase history stay on this device.</p>
+<div class="note">One-time setup: product lookup uses a small personal Cloudflare Worker so the catalog request can identify this app properly. Enter its URL after deploying the included worker.js file.</div>
+<label for="proxyUrl">Product lookup service URL</label><input id="proxyUrl" placeholder="https://your-worker.your-subdomain.workers.dev">
+<div class="actions"><button class="secondary" onclick="saveProxyUrl()">Save lookup URL</button></div>
+<div class="actions"><button onclick="startBarcodeScanner()">Open camera scanner</button><button class="secondary" onclick="stopBarcodeScanner()">Stop scanner</button></div>
+<div id="barcode-reader" style="width:100%;max-width:420px;margin-top:12px"></div>
+<label for="barcodeInput">Barcode / UPC / EAN</label><input id="barcodeInput" inputmode="numeric" autocomplete="off" placeholder="Scan or enter barcode">
+<div class="actions"><button onclick="lookupProduct()">Look up product</button></div>
+<p id="productStatus" class="muted"></p><div id="productResult" class="hidden"></div></div>
+<div class="card"><h2>Saved products</h2><p class="muted">Products saved on this device, with purchase history as you add purchases.</p><div id="savedProducts" class="muted">No products saved yet.</div></div>
+</section>
 <div class="note">Privacy note: this starter app stores records in this browser's local database. Clearing Safari website data, using a different browser/device, or losing the phone can remove records. Use Export backup to keep a copy. Avoid storing payment-card numbers or other sensitive information.</div>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
-const DB='household-ledger-db', STORE='purchases', ALIASES='product-aliases'; let db, detected=[], detectedRetailer='Other';
-function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open(DB,2);r.onupgradeneeded=()=>{let d=r.result;if(!d.objectStoreNames.contains(STORE))d.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});if(!d.objectStoreNames.contains(ALIASES))d.createObjectStore(ALIASES,{keyPath:'key'})};r.onsuccess=()=>{db=r.result;db.onversionchange=()=>db.close();resolve()};r.onerror=()=>reject(r.error);r.onblocked=()=>alert('Close any other open Household Ledger tabs or app windows, then reload this app to finish the update.')})}
+const DB='household-ledger-db', STORE='purchases', ALIASES='product-aliases', PRODUCTS='products'; let db, detected=[], detectedRetailer='Other', barcodeScanner=null, currentProduct=null;
+function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open(DB,3);r.onupgradeneeded=()=>{let d=r.result;if(!d.objectStoreNames.contains(STORE))d.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});if(!d.objectStoreNames.contains(ALIASES))d.createObjectStore(ALIASES,{keyPath:'key'});if(!d.objectStoreNames.contains(PRODUCTS))d.createObjectStore(PRODUCTS,{keyPath:'barcode'})};r.onsuccess=()=>{db=r.result;db.onversionchange=()=>db.close();resolve()};r.onerror=()=>reject(r.error);r.onblocked=()=>alert('Close any other open Household Ledger tabs or app windows, then reload this app to finish the update.')})}
 function all(){return new Promise((res,rej)=>{let r=db.transaction(STORE).objectStore(STORE).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 function add(x){return new Promise((res,rej)=>{let r=db.transaction(STORE,'readwrite').objectStore(STORE).add(x);r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
 function getAliases(){return new Promise((res,rej)=>{let r=db.transaction(ALIASES).objectStore(ALIASES).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 function saveAlias(x){return new Promise((res,rej)=>{let r=db.transaction(ALIASES,'readwrite').objectStore(ALIASES).put(x);r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
+function getProducts(){return new Promise((res,rej)=>{let r=db.transaction(PRODUCTS).objectStore(PRODUCTS).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function saveProduct(x){return new Promise((res,rej)=>{let r=db.transaction(PRODUCTS,'readwrite').objectStore(PRODUCTS).put(x);r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
+function getProduct(barcode){return new Promise((res,rej)=>{let r=db.transaction(PRODUCTS).objectStore(PRODUCTS).get(barcode);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+
 function aliasKey(store,raw){return store+'|'+raw.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ')}
 function detectRetailer(text){let t=text.toLowerCase();if(/walmart|wal-mart|walmart\.com/.test(t))return 'Walmart';if(/kroger| kroger /.test(' '+t+' '))return 'Kroger';if(/fresh thyme/.test(t))return 'Fresh Thyme';if(/target|target\.com/.test(t))return 'Target';if(/amazon|amzn|amazon\.com/.test(t))return 'Amazon';return 'Other'}
 function cleanReceiptName(raw,store){let n=raw.replace(/\s+/g,' ').replace(/[|_]+/g,' ').trim();if(store==='Walmart')n=n.replace(/^GV\s+/i,'Great Value ');n=n.replace(/\bGAL\b/gi,'1 gal').replace(/\bQT\b/gi,'1 qt').replace(/\bLB\b/gi,'1 lb').replace(/\bOZ\b/gi,'oz');return n}
 function titleCaseIfAllCaps(s){if(!/[a-z]/.test(s))return s.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());return s}
 function money(n){return '$'+Number(n||0).toFixed(2)}
-function show(s){['dash','receipt','items'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==s));['Dash','Receipt','Items'].forEach(x=>document.getElementById('tab'+x).classList.toggle('secondary',x.toLowerCase()!==s))}
+function show(s){['dash','receipt','items','products'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==s));['Dash','Receipt','Items','Products'].forEach(x=>document.getElementById('tab'+x).classList.toggle('secondary',x.toLowerCase()!==s));if(s==='products')refreshProducts()}
 function catFor(t){let s=t.toLowerCase();
  if(/dish soap|laundry|detergent|bleach|cleaner|cleaning|disinfect|windex|scrub|sponges|trash bag|garbage bag|fabric softener/.test(s))return 'Cleaning supplies';
  if(/toilet paper|paper towel|tissue|toothpaste|toothbrush|shampoo|conditioner|body wash|soap|deodorant|razor|floss|cotton swab|diaper|wipes|napkin/.test(s))return 'Household consumables';
@@ -108,11 +126,81 @@ async function refresh(){let a=await all(),now=new Date(),month=now.toISOString(
  for(let [cat,id] of [['Groceries','groceryTotal'],['Cleaning supplies','cleanTotal'],['Household consumables','consTotal'],['Other','otherTotal']])document.getElementById(id).textContent=money(m.filter(x=>x.category===cat).reduce((s,x)=>s+x.price,0));
  let sorted=[...a].sort((x,y)=>(y.date||'').localeCompare(x.date||''));document.getElementById('recent').innerHTML=sorted.slice(0,5).map(rowHTML).join('')||'No purchases yet. Scan a receipt to begin.';document.getElementById('allItems').innerHTML=sorted.map(rowHTML).join('')||'No purchases yet.';let aliases=await getAliases();document.getElementById('learnedItems').innerHTML=aliases.length?aliases.sort((a,b)=>a.retailer.localeCompare(b.retailer)).map(a=>`<div class=\"item\"><strong>${esc(a.productName)}</strong><div class=\"subline\">${esc(a.retailer)} · Receipt text: ${esc(a.originalName)}</div></div>`).join(''):'No saved product matches yet.'}
 function rowHTML(x){return `<div class="item"><div class="row"><div><strong>${esc(x.name)}</strong><br><span class="pill">${esc(x.category)}</span> <small>${esc(x.date||'')}</small>${x.retailer?`<div class="subline">${esc(x.retailer)}</div>`:''}${x.originalDescription&&x.originalDescription!==x.name?`<div class="subline">Receipt wording: ${esc(x.originalDescription)}</div>`:''}</div><strong>${money(x.price)}</strong></div></div>`}
-async function exportData(){let backup={app:'Household Ledger',version:2,exportedAt:new Date().toISOString(),purchases:await all(),learnedProductMatches:await getAliases()};let blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});download(blob,'household-ledger-backup.json')}
+
+function parsePackage(qty){
+ let s=String(qty||'').toLowerCase().replace(/,/g,'.').trim();
+ let m=s.match(/(\d+(?:\.\d+)?)\s*(kg|g|mg|lb|lbs|oz|fl oz|ml|l|liter|litre|ct|count|each)\b/);
+ if(!m)return {value:'',unit:''};
+ let value=Number(m[1]),unit=m[2]; if(unit==='lbs')unit='lb'; if(unit==='liter'||unit==='litre')unit='l';
+ return {value,unit};
+}
+function normalizedUnit(value,unit){
+ let v=Number(value); if(!v||!unit)return null;
+ if(['kg','g','mg','lb','oz'].includes(unit)){let grams=unit==='kg'?v*1000:unit==='mg'?v/1000:unit==='lb'?v*453.59237:unit==='oz'?v*28.3495:v;return {amount:grams,unit:'g'}}
+ if(['l','ml','fl oz'].includes(unit)){let ml=unit==='l'?v*1000:unit==='fl oz'?v*29.5735:v;return {amount:ml,unit:'ml'}}
+ if(['ct','count','each'].includes(unit))return {amount:v,unit:'count'};
+ return null;
+}
+function unitCost(price,qty,unit){let n=normalizedUnit(qty,unit);if(!n||!price)return '';return (Number(price)/n.amount*100).toFixed(2)+' per 100 '+n.unit}
+async function startBarcodeScanner(){
+ if(!window.Html5Qrcode){document.getElementById('productStatus').textContent='Camera scanner library did not load. You can still type a barcode.';return}
+ try{if(barcodeScanner)await stopBarcodeScanner();barcodeScanner=new Html5Qrcode('barcode-reader');
+ await barcodeScanner.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:150},formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.UPC_EAN_EXTENSION]},async decoded=>{document.getElementById('barcodeInput').value=decoded;await stopBarcodeScanner();lookupProduct()},()=>{});
+ document.getElementById('productStatus').textContent='Point the camera at the product barcode.';
+ }catch(e){document.getElementById('productStatus').textContent='Could not start camera: '+e.message+'. Check camera permission, or type the barcode instead.'}
+}
+async function stopBarcodeScanner(){if(barcodeScanner){try{if(barcodeScanner.isScanning)await barcodeScanner.stop();await barcodeScanner.clear()}catch(e){}barcodeScanner=null}}
+function getProxyUrl(){return (localStorage.getItem('ledgerProductProxy')||'').replace(/\/$/,'')}
+function saveProxyUrl(){let value=document.getElementById('proxyUrl').value.trim().replace(/\/$/,'');if(value&&!/^https:\/\//i.test(value)){alert('Enter the full HTTPS Worker URL.');return}localStorage.setItem('ledgerProductProxy',value);document.getElementById('productStatus').textContent=value?'Product lookup service URL saved on this device.':'Product lookup URL cleared.'}
+async function lookupProduct(){
+ let barcode=document.getElementById('barcodeInput').value.replace(/\D/g,''),status=document.getElementById('productStatus'),root=document.getElementById('productResult');
+ root.classList.add('hidden');currentProduct=null;
+ if(!/^\d{8,14}$/.test(barcode)){status.textContent='Enter a valid 8–14 digit barcode.';return}
+ status.textContent='Looking up barcode…';
+ try{
+  let saved=await getProduct(barcode);if(saved){currentProduct=saved;renderProductResult(saved,'Saved on this device');showProductPurchaseForm();status.textContent='Found in your saved products.';return}
+  let proxy=getProxyUrl();if(!proxy){throw Error('First deploy the included worker.js to Cloudflare Workers, then save its HTTPS URL above.')}
+  let response=await fetch(proxy+'/product/'+encodeURIComponent(barcode));
+  if(!response.ok)throw Error('Product lookup service returned '+response.status);
+  let data=await response.json();if(data.status!==1||!data.product)throw Error('No matching product was found. You can still add it manually.');
+  let p=data.product,pack=parsePackage(p.quantity||'');
+  currentProduct={barcode,name:p.product_name_en||p.product_name||'Unknown product',brand:p.brands||'',packageSize:p.quantity||'',quantityValue:pack.value,quantityUnit:pack.unit,category:catFor((p.categories||'')+' '+(p.product_name||'')),image:p.image_front_url||p.image_url||'',source:'Open Food Facts',updatedAt:new Date().toISOString()};
+  renderProductResult(currentProduct,'Found in Open Food Facts');status.textContent='Product found. Check the details before saving.';
+ }catch(e){status.textContent=e.message+' Product catalog availability varies by item and country.'}
+}
+function renderProductResult(p,source){
+ let root=document.getElementById('productResult');root.classList.remove('hidden');
+ root.innerHTML=`<div class="item">${p.image?`<img src="${esc(p.image)}" alt="" style="max-width:100px;max-height:100px;object-fit:contain;float:right">`:''}<span class="pill">${esc(source)}</span><label>Product name</label><input id="foundName" value="${esc(p.name||'')}"><label>Brand</label><input id="foundBrand" value="${esc(p.brand||'')}"><label>Package size (as printed)</label><input id="foundSize" value="${esc(p.packageSize||'')}"><div class="row"><div><label>Quantity</label><input id="foundQty" type="number" min="0" step="any" value="${esc(p.quantityValue||'')}"></div><div><label>Unit</label><select id="foundUnit">${['','g','kg','oz','lb','ml','l','fl oz','count'].map(u=>`<option ${u===(p.quantityUnit||'')?'selected':''}>${u}</option>`).join('')}</select></div></div><label>Category</label><select id="foundCategory">${['Groceries','Cleaning supplies','Household consumables','Other'].map(c=>`<option ${c===p.category?'selected':''}>${c}</option>`).join('')}</select><div class="actions"><button onclick="saveFoundProduct()">Save product</button></div></div>`;
+}
+function showProductPurchaseForm(){
+ document.getElementById('productResult').insertAdjacentHTML('beforeend',`<div class="card"><h3>Record a purchase</h3><label>Store</label><select id="productStore">${['Walmart','Kroger','Fresh Thyme','Target','Amazon','Other'].map(x=>`<option>${x}</option>`).join('')}</select><label>Price paid ($)</label><input id="productPrice" type="number" min="0" step=".01" placeholder="0.00"><label>Purchase date</label><input id="productDate" type="date" value="${new Date().toISOString().slice(0,10)}"><div class="actions"><button onclick="addProductPurchase()">Save purchase</button></div></div>`);
+}
+async function saveFoundProduct(){
+ if(!currentProduct)return;
+ currentProduct={...currentProduct,name:document.getElementById('foundName').value.trim(),brand:document.getElementById('foundBrand').value.trim(),packageSize:document.getElementById('foundSize').value.trim(),quantityValue:Number(document.getElementById('foundQty').value)||'',quantityUnit:document.getElementById('foundUnit').value,category:document.getElementById('foundCategory').value,updatedAt:new Date().toISOString()};
+ if(!currentProduct.name){alert('Enter a product name.');return}
+ await saveProduct(currentProduct);renderProductResult(currentProduct,'Saved locally');
+ showProductPurchaseForm();
+ document.getElementById('productStatus').textContent='Product saved on this device. You can now record purchases against it.';refreshProducts();
+}
+async function addProductPurchase(){
+ let price=Number(document.getElementById('productPrice').value);if(!(price>0)){alert('Enter a valid price.');return}
+ let p=currentProduct;await add({name:p.name,productName:p.name,brand:p.brand,packageSize:p.packageSize,barcode:p.barcode,productKey:p.barcode,price,category:p.category,date:document.getElementById('productDate').value||new Date().toISOString().slice(0,10),retailer:document.getElementById('productStore').value,source:'product-catalog',quantityValue:p.quantityValue,quantityUnit:p.quantityUnit});
+ document.getElementById('productStatus').textContent='Purchase saved. Price history updated.';await refresh();await refreshProducts();
+}
+async function refreshProducts(){
+ let root=document.getElementById('savedProducts');if(!root||!db)return;let products=await getProducts(),purchases=await all();
+ if(!products.length){root.textContent='No products saved yet.';return}
+ root.innerHTML=products.map(p=>{let hist=purchases.filter(x=>x.productKey===p.barcode).sort((a,b)=>(b.date||'').localeCompare(a.date||''));let latest=hist[0],low=hist.length?Math.min(...hist.map(x=>Number(x.price))):null;let unit=latest?unitCost(latest.price,p.quantityValue,p.quantityUnit):'';
+ return `<div class="item"><strong>${esc(p.name)}</strong><div class="subline">${esc(p.brand||'Brand unknown')} · ${esc(p.packageSize||'Package size unknown')} · Barcode ${esc(p.barcode)}</div><div class="subline">${hist.length} recorded purchase${hist.length===1?'':'s'}${latest?' · Latest '+money(latest.price)+' at '+esc(latest.retailer||'unknown store')+' ('+esc(latest.date||'')+')':''}${low!==null?' · Lowest '+money(low):''}${unit?' · '+esc(unit):''}</div></div>`}).join('');
+}
+
+async function exportData(){let backup={app:'Household Ledger',version:3,exportedAt:new Date().toISOString(),purchases:await all(),learnedProductMatches:await getAliases(),products:await getProducts()};let blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});download(blob,'household-ledger-backup.json')}
 async function exportCSV(){let a=await all(),rows=[['Date','Item','Category','Amount','Source'],...a.map(x=>[x.date,x.name,x.category,x.price,x.source])];let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');download(new Blob([csv],{type:'text/csv'}),'household-purchases.csv')}
 function download(blob,name){let u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
-async function clearData(){if(!confirm('Permanently delete all purchases and learned product matches stored by this app on this device?'))return;await new Promise(r=>{let tx=db.transaction([STORE,ALIASES],'readwrite');tx.objectStore(STORE).clear();tx.objectStore(ALIASES).clear();tx.oncomplete=r});refresh()}
+async function clearData(){if(!confirm('Permanently delete all purchases and learned product matches stored by this app on this device?'))return;await new Promise(r=>{let tx=db.transaction([STORE,ALIASES,PRODUCTS],'readwrite');tx.objectStore(STORE).clear();tx.objectStore(ALIASES).clear();tx.objectStore(PRODUCTS).clear();tx.oncomplete=r});refresh()}
 document.getElementById('manualDate').value=new Date().toISOString().slice(0,10);
+if(document.getElementById('proxyUrl'))document.getElementById('proxyUrl').value=localStorage.getItem('ledgerProductProxy')||'';
 openDB().then(refresh).catch(e=>alert('Local database unavailable: '+e.message));
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 </script>
