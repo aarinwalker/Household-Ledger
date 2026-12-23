@@ -1,4 +1,4 @@
-const CACHE = 'household-ledger-v4';
+const CACHE = 'household-ledger-v5';
 const APP_FILES = ['./', './index.html', './manifest.json'];
 self.addEventListener('install', event => {
  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(APP_FILES)).then(() => self.skipWaiting()));

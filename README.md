@@ -1,29 +1,39 @@
-# Household Ledger 0.3
+# Household Ledger 0.4
 
-## Additions
-- Products tab with barcode entry and camera scanning.
-- Barcode lookup through Open Food Facts via the included Cloudflare Worker proxy.
-- Save product name, brand, package size, barcode, category, and parsed quantity locally.
-- Record purchases against saved products.
-- Display recorded purchase count, latest price/store/date, lowest recorded price, and approximate unit price.
-- Product records are included in JSON backups.
+## New in 0.4
+- Receipt items can be matched against products saved by barcode lookup.
+- The receipt review screen lets you link an item to a saved product manually when the automatic match is uncertain.
+- Saving a linked receipt item attaches it to the saved product's barcode, so the receipt price enters that product's history.
+- Store-specific receipt corrections can remember the linked product for later receipts.
+- Product price history now shows the latest recorded price at each store, prior purchase records, and comparable unit-cost estimates when package quantity is known.
+- CSV export includes brand, package size, store, barcode, and unit-price basis.
 
-## One-time product lookup setup
-1. Create a free Cloudflare account and open Workers & Pages.
-2. Create a Worker, paste the contents of `worker.js`, and deploy it.
-3. Copy the Worker HTTPS URL (ending in `workers.dev`).
-4. In Household Ledger > Products, paste that URL into "Product lookup service URL" and tap "Save lookup URL".
+## Updating your existing app
+1. Export a JSON backup from Household Ledger before updating.
+2. In the existing GitHub Pages repository, replace `index.html`, `manifest.json`, `sw.js`, and `README.md` with these files. Keep the same repository and site URL.
+3. Commit the changes and wait for GitHub Pages deployment to finish.
+4. Close and reopen the installed iPhone app while online. The service worker cache version is bumped to v5.
+5. Do not delete the app or clear Safari website data. The existing IndexedDB database name, purchase store, alias store, and products store are preserved.
 
-The Worker forwards only the barcode lookup to Open Food Facts and sets the required identifying User-Agent. It does not receive receipts or purchase history. Its CORS policy is open because it serves this personal static app; do not add secrets to the Worker.
+## Cloudflare Worker
+The existing `worker.js` is unchanged. You do not need to redeploy it for version 0.4. Keep the Worker URL saved in Products.
+
+## How matching works
+- Exact store-specific learned receipt aliases are preferred.
+- Otherwise, the app checks saved product names and brands using conservative text matching.
+- Uncertain matches are not silently forced; you can choose a saved product in the review screen or leave the item unlinked.
+- When linked, receipt purchase records store the product barcode key and feed the product's price history.
+
+## Unit price notes
+- Unit costs are calculated only when a package quantity and supported unit are available.
+- Mass is normalized to grams, volume to millilitres, and counts to individual units.
+- Comparisons are meaningful only when the same basis is shown (for example, per 100 g or per 100 ml).
+- This version records the latest observed price per store; it does not fetch live shelf prices from retailers.
 
 ## Privacy and limitations
-- Purchases, learned aliases, and saved product records remain in this browser's IndexedDB on this device.
-- A barcode lookup sends the barcode to Open Food Facts through your Worker. It does not send receipts or purchase history.
-- Product lookup requires an internet connection. Not every product is in the catalog.
-- Camera scanning requires HTTPS and camera permission. If scanning fails, type the barcode manually.
-- Open Food Facts data is subject to its Open Database License, including attribution and share-alike conditions. This prototype performs individual lookups and does not bulk-copy the database.
-- This prototype does not directly connect to Walmart, Kroger, Fresh Thyme, Target, or Amazon retailer APIs.
+- Purchases, learned aliases, and saved products remain in this browser's IndexedDB on this device.
+- Product lookup sends only the barcode to Open Food Facts through your Cloudflare Worker.
+- Receipt images are processed in the browser; receipt text and purchase history are not sent to the catalog.
+- The app does not yet connect directly to Walmart, Kroger, Fresh Thyme, Target, or Amazon retailer APIs.
+- Product catalog coverage varies.
 - Export a JSON backup regularly. Clearing website data or losing the device can remove local records.
-
-## Deploy the app
-Replace `index.html`, `manifest.json`, `sw.js`, and `README.md` in the existing GitHub Pages repository. Keep the same repository and site URL. Deploy `worker.js` separately to Cloudflare Workers. The IndexedDB database name and existing purchase/alias stores are preserved; a new `products` store is added through a versioned database upgrade.
