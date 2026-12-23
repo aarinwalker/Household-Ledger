@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#173b35">
+<link rel="manifest" href="manifest.json">
+<title>Household Ledger</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#182522;background:#f3f6f4}
+*{box-sizing:border-box}body{margin:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{background:#173b35;color:white;padding:22px 18px 18px}h1{font-size:24px;margin:0 0 5px}header p{margin:0;color:#d5e5df;font-size:13px}
+main{max-width:720px;margin:auto;padding:16px}.tabs{display:flex;gap:8px;margin-bottom:16px}.tabs button{flex:1}
+button,.button{border:0;border-radius:12px;padding:12px 14px;background:#173b35;color:white;font-weight:650;font-size:14px;cursor:pointer}
+button.secondary{background:#e2ebe6;color:#173b35}button.danger{background:#f8e5e3;color:#8c2923}
+.card{background:white;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #193b3510}
+h2{font-size:18px;margin:0 0 12px}.muted{color:#66736e;font-size:13px}.big{font-size:28px;font-weight:750}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#f2f6f3;padding:12px;border-radius:12px}.stat strong{display:block;font-size:19px;margin-top:4px}
+label{display:block;font-size:13px;font-weight:650;margin:10px 0 5px}input,select{width:100%;padding:12px;border:1px solid #ccd8d1;border-radius:10px;font-size:16px;background:white;color:#182522}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.item{padding:11px 0;border-bottom:1px solid #edf1ee}.item:last-child{border:0}
+.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#e5efe9;color:#285a4d;font-size:11px;font-weight:700}
+.hidden{display:none!important}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#preview{max-width:100%;max-height:220px;border-radius:10px;margin-top:10px}
+small{font-size:11px;color:#68766f}.note{background:#fff7df;padding:12px;border-radius:10px;font-size:13px;line-height:1.45}
+</style>
+</head>
+<body>
+<header><h1>Household Ledger</h1><p>Private household spending · stored on this device</p></header>
+<main>
+<div class="tabs">
+<button id="tabDash" class="secondary" onclick="show('dash')">Overview</button>
+<button id="tabReceipt" onclick="show('receipt')">Scan receipt</button>
+<button id="tabItems" class="secondary" onclick="show('items')">Purchases</button>
+</div>
+
+<section id="dash">
+<div class="card"><div class="muted">Tracked spending this month</div><div class="big" id="monthTotal">$0.00</div>
+<div class="grid" style="margin-top:14px">
+<div class="stat"><span class="muted">Groceries</span><strong id="groceryTotal">$0.00</strong></div>
+<div class="stat"><span class="muted">Cleaning supplies</span><strong id="cleanTotal">$0.00</strong></div>
+<div class="stat"><span class="muted">Household consumables</span><strong id="consTotal">$0.00</strong></div>
+<div class="stat"><span class="muted">Other</span><strong id="otherTotal">$0.00</strong></div>
+</div></div>
+<div class="card"><h2>Recent purchases</h2><div id="recent" class="muted">No purchases yet. Scan a receipt to begin.</div></div>
+<div class="card"><h2>Your data</h2><p class="muted">Your purchase records are saved in this browser on this device. Export a backup regularly.</p>
+<div class="actions"><button class="secondary" onclick="exportData()">Export backup</button><button class="secondary" onclick="exportCSV()">Export CSV</button><button class="danger" onclick="clearData()">Delete all data</button></div></div>
+</section>
+
+<section id="receipt" class="hidden">
+<div class="card"><h2>Scan a receipt</h2>
+<p class="muted">Take a photo or choose an existing receipt image. Text recognition runs in your browser; the image is not uploaded to a server by this app.</p>
+<label for="receiptFile">Receipt photo</label><input id="receiptFile" type="file" accept="image/*" capture="environment">
+<img id="preview" class="hidden" alt="Receipt preview">
+<div class="actions"><button id="scanBtn" onclick="scanReceipt()" disabled>Read receipt</button></div>
+<p id="scanStatus" class="muted"></p>
+<div id="ocrOutput" class="hidden">
+<label for="rawText">Recognized text (you can correct it)</label><textarea id="rawText" rows="7" style="width:100%;padding:10px;border:1px solid #ccd8d1;border-radius:10px;font:14px monospace"></textarea>
+<div class="actions"><button onclick="extractLines()">Find items</button></div>
+</div></div>
+<div id="reviewCard" class="card hidden"><h2>Review detected items</h2><p class="muted">Receipt layouts vary. Check descriptions, amounts, and categories before saving.</p>
+<div id="reviewRows"></div>
+<div class="actions"><button onclick="saveDetected()">Save purchases</button></div>
+</div>
+<div class="card"><h2>Manual entry</h2>
+<label>Item description</label><input id="manualName" placeholder="e.g. Dish soap">
+<div class="row"><div><label>Amount ($)</label><input id="manualPrice" type="number" min="0" step=".01" placeholder="4.97"></div><div><label>Category</label><select id="manualCat"><option>Groceries</option><option>Cleaning supplies</option><option>Household consumables</option><option>Other</option></select></div></div>
+<label>Purchase date</label><input id="manualDate" type="date">
+<div class="actions"><button onclick="addManual()">Add purchase</button></div>
+</div>
+</section>
+
+<section id="items" class="hidden"><div class="card"><h2>Purchase history</h2><div id="allItems" class="muted">No purchases yet.</div></div></section>
+<div class="note">Privacy note: this starter app stores records in this browser's local database. Clearing Safari website data, using a different browser/device, or losing the phone can remove records. Use Export backup to keep a copy. Avoid storing payment-card numbers or other sensitive information.</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+const DB='household-ledger-db', STORE='purchases'; let db, detected=[];
+function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});r.onsuccess=()=>{db=r.result;resolve()};r.onerror=()=>reject(r.error)})}
+function all(){return new Promise((res,rej)=>{let r=db.transaction(STORE).objectStore(STORE).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function add(x){return new Promise((res,rej)=>{let r=db.transaction(STORE,'readwrite').objectStore(STORE).add(x);r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
+function money(n){return '$'+Number(n||0).toFixed(2)}
+function show(s){['dash','receipt','items'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==s));['Dash','Receipt','Items'].forEach(x=>document.getElementById('tab'+x).classList.toggle('secondary',x.toLowerCase()!==s))}
+function catFor(t){let s=t.toLowerCase();
+ if(/dish soap|laundry|detergent|bleach|cleaner|cleaning|disinfect|windex|scrub|sponges|trash bag|garbage bag|fabric softener/.test(s))return 'Cleaning supplies';
+ if(/toilet paper|paper towel|tissue|toothpaste|toothbrush|shampoo|conditioner|body wash|soap|deodorant|razor|floss|cotton swab|diaper|wipes|napkin/.test(s))return 'Household consumables';
+ if(/milk|bread|egg|cheese|meat|beef|chicken|pork|fish|produce|apple|banana|lettuce|tomato|cereal|rice|pasta|coffee|juice|water|frozen|yogurt|butter|snack|food|grocery/.test(s))return 'Groceries';
+ return 'Other'}
+document.getElementById('receiptFile').addEventListener('change',e=>{let f=e.target.files[0];if(!f)return;let u=URL.createObjectURL(f);let p=document.getElementById('preview');p.src=u;p.classList.remove('hidden');document.getElementById('scanBtn').disabled=false;document.getElementById('scanStatus').textContent='Photo ready.'});
+async function scanReceipt(){let f=document.getElementById('receiptFile').files[0];if(!f)return;let status=document.getElementById('scanStatus');status.textContent='Reading receipt on this device…';document.getElementById('scanBtn').disabled=true;
+ try{if(!window.Tesseract)throw Error('Text recognition library did not load. Connect to the internet and reload the app.');let result=await Tesseract.recognize(f,'eng',{logger:m=>{if(m.status)status.textContent=m.status+' '+Math.round((m.progress||0)*100)+'%'}});document.getElementById('rawText').value=result.data.text;document.getElementById('ocrOutput').classList.remove('hidden');status.textContent='Text read. Review it, then find items.'}
+ catch(e){status.textContent='Could not read receipt: '+e.message}finally{document.getElementById('scanBtn').disabled=false}}
+function extractLines(){let lines=document.getElementById('rawText').value.split(/\n/).map(x=>x.trim()).filter(Boolean), out=[];
+ for(let line of lines){let m=line.match(/^(.{2,}?)\s+\$?\s*(\d{1,4}\.\d{2})\s*$/);if(!m)continue;let name=m[1].replace(/^[^A-Za-z]+/,'').trim();let price=parseFloat(m[2]);if(name.length<2||/subtotal|total|tax|change|cash|visa|debit|credit|discount|savings|balance|tender/i.test(name))continue;out.push({name,price,category:catFor(name),date:new Date().toISOString().slice(0,10)})}
+ detected=out;renderReview();document.getElementById('reviewCard').classList.remove('hidden')}
+function renderReview(){let root=document.getElementById('reviewRows');root.innerHTML='';if(!detected.length){root.textContent='No line items confidently detected. You can add purchases manually.';return}
+ detected.forEach((x,i)=>{let d=document.createElement('div');d.className='item';d.innerHTML=`<label>Item</label><input data-i="${i}" data-k="name" value="${esc(x.name)}"><div class="row"><div><label>Amount ($)</label><input data-i="${i}" data-k="price" type="number" step=".01" value="${x.price}"></div><div><label>Category</label><select data-i="${i}" data-k="category">${['Groceries','Cleaning supplies','Household consumables','Other'].map(c=>`<option ${c===x.category?'selected':''}>${c}</option>`).join('')}</select></div></div>`;root.appendChild(d)})}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function saveDetected(){document.querySelectorAll('#reviewRows [data-i]').forEach(el=>{let x=detected[+el.dataset.i];x[el.dataset.k]=el.dataset.k==='price'?Number(el.value):el.value});for(let x of detected)if(x.name&&x.price>0)await add({...x,source:'receipt'});detected=[];document.getElementById('reviewCard').classList.add('hidden');document.getElementById('scanStatus').textContent='Purchases saved on this device.';refresh()}
+async function addManual(){let name=document.getElementById('manualName').value.trim(),price=Number(document.getElementById('manualPrice').value);if(!name||!(price>0)){alert('Enter an item and a valid amount.');return}await add({name,price,category:document.getElementById('manualCat').value,date:document.getElementById('manualDate').value||new Date().toISOString().slice(0,10),source:'manual'});document.getElementById('manualName').value='';document.getElementById('manualPrice').value='';refresh();alert('Purchase saved.')}
+async function refresh(){let a=await all(),now=new Date(),month=now.toISOString().slice(0,7),m=a.filter(x=>(x.date||'').startsWith(month));document.getElementById('monthTotal').textContent=money(m.reduce((s,x)=>s+x.price,0));
+ for(let [cat,id] of [['Groceries','groceryTotal'],['Cleaning supplies','cleanTotal'],['Household consumables','consTotal'],['Other','otherTotal']])document.getElementById(id).textContent=money(m.filter(x=>x.category===cat).reduce((s,x)=>s+x.price,0));
+ let sorted=[...a].sort((x,y)=>(y.date||'').localeCompare(x.date||''));document.getElementById('recent').innerHTML=sorted.slice(0,5).map(rowHTML).join('')||'No purchases yet. Scan a receipt to begin.';document.getElementById('allItems').innerHTML=sorted.map(rowHTML).join('')||'No purchases yet.'}
+function rowHTML(x){return `<div class="item"><div class="row"><div><strong>${esc(x.name)}</strong><br><span class="pill">${esc(x.category)}</span> <small>${esc(x.date||'')}</small></div><strong>${money(x.price)}</strong></div></div>`}
+async function exportData(){let blob=new Blob([JSON.stringify(await all(),null,2)],{type:'application/json'});download(blob,'household-ledger-backup.json')}
+async function exportCSV(){let a=await all(),rows=[['Date','Item','Category','Amount','Source'],...a.map(x=>[x.date,x.name,x.category,x.price,x.source])];let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');download(new Blob([csv],{type:'text/csv'}),'household-purchases.csv')}
+function download(blob,name){let u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
+async function clearData(){if(!confirm('Permanently delete all purchases stored by this app on this device?'))return;await new Promise(r=>{let q=db.transaction(STORE,'readwrite').objectStore(STORE).clear();q.onsuccess=r});refresh()}
+document.getElementById('manualDate').value=new Date().toISOString().slice(0,10);
+openDB().then(refresh).catch(e=>alert('Local database unavailable: '+e.message));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body></html>
