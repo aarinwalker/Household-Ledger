@@ -122,7 +122,59 @@ async function extractLines(){let raw=document.getElementById('rawText').value, 
 async function renderReview(){let root=document.getElementById('reviewRows');root.innerHTML='';if(!detected.length){root.textContent='No line items confidently detected. You can add purchases manually.';return}let products=await getProducts();
  detected.forEach((x,i)=>{let d=document.createElement('div');d.className='item';let opts='<option value=\"\">Not linked to a saved product</option>'+products.map(p=>`<option value=\"${esc(p.barcode)}\" ${p.barcode===x.productKey?'selected':''}>${esc(p.name)}${p.brand?' — '+esc(p.brand):''}${p.packageSize?' ('+esc(p.packageSize)+')':''}</option>`).join('');d.innerHTML=`<div class=\"row\"><strong>Item ${i+1}</strong><span class=\"confidence\">${esc(x.confidence||'Please verify name')}</span></div><div class=\"subline\">Receipt: ${esc(x.originalName)}</div><label>Product name</label><input data-i=\"${i}\" data-k=\"name\" value=\"${esc(x.name)}\" placeholder=\"Correct product name\"><label>Link to saved product (optional)</label><select data-i=\"${i}\" data-k=\"productKey\">${opts}</select><div class=\"row\"><div><label>Brand (optional)</label><input data-i=\"${i}\" data-k=\"brand\" value=\"${esc(x.brand)}\"></div><div><label>Package size (optional)</label><input data-i=\"${i}\" data-k=\"packageSize\" value=\"${esc(x.packageSize)}\"></div></div><div class=\"row\"><div><label>Amount ($)</label><input data-i=\"${i}\" data-k=\"price\" type=\"number\" step=\".01\" value=\"${x.price}\"></div><div><label>Category</label><select data-i=\"${i}\" data-k=\"category\">${['Groceries','Cleaning supplies','Household consumables','Other'].map(c=>`<option ${c===x.category?'selected':''}>${c}</option>`).join('')}</select></div></div>`;root.appendChild(d)})}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function saveDetected(){document.querySelectorAll('#reviewRows [data-i]').forEach(el=>{let x=detected[+el.dataset.i];x[el.dataset.k]=el.dataset.k==='price'?Number(el.value):el.value});let products=await getProducts();for(let x of detected){if(!x.name||!(x.price>0))continue;let linked=products.find(p=>p.barcode===x.productKey);if(linked){x.brand=x.brand||linked.brand||'';x.packageSize=x.packageSize||linked.packageSize||'';x.quantityValue=linked.quantityValue||'';x.quantityUnit=linked.quantityUnit||'';x.productName=linked.name;x.category=x.category||linked.category}let edited=x.name.trim()!==x.originalName.trim();if(edited||linked){await saveAlias({key:aliasKey(x.retailer,x.originalName),retailer:x.retailer,originalName:x.originalName,productName:x.name.trim(),brand:x.brand||'',packageSize:x.packageSize||'',category:x.category,productKey:linked?.barcode||'',updatedAt:new Date().toISOString()})}await add({...x,name:x.name.trim(),source:'receipt',productName:linked?.name||x.name.trim(),originalDescription:x.originalName,barcode:linked?.barcode||'',productKey:linked?.barcode||'',reviewed:true})}detected=[];document.getElementById('reviewCard').classList.add('hidden');document.getElementById('scanStatus').textContent='Purchases saved. Linked products have been added to their price histories; corrected descriptions have been learned for future receipts.';await refresh();await refreshProducts()}
+async function saveDetected(){
+ document.querySelectorAll('#reviewRows [data-i]').forEach(el=>{
+  let x=detected[Number(el.dataset.i)];
+  if(!x)return;
+  x[el.dataset.k]=el.dataset.k==='price'?Number(el.value):el.value;
+ });
+ const products=await getProducts();
+ for(const x of detected){
+  if(!x.name||!(Number(x.price)>0))continue;
+  const selectedKey=String(x.productKey||'').trim();
+  const linked=products.find(p=>String(p.barcode||'').trim()===selectedKey)
+    || (selectedKey?null:matchSavedProduct(x.originalName||x.name,products));
+  const productKey=linked?String(linked.barcode):'';
+  if(linked){
+   x.brand=x.brand||linked.brand||'';
+   x.packageSize=x.packageSize||linked.packageSize||'';
+   x.quantityValue=linked.quantityValue||'';
+   x.quantityUnit=linked.quantityUnit||'';
+   x.productName=linked.name;
+   x.category=x.category||linked.category;
+  }
+  const purchase={
+   ...x,
+   name:x.name.trim(),
+   source:'receipt',
+   retailer:x.retailer||detectedRetailer||'Other',
+   productName:linked?linked.name:x.name.trim(),
+   originalDescription:x.originalName||x.name.trim(),
+   barcode:productKey,
+   productKey,
+   reviewed:true
+  };
+  await add(purchase);
+  if(linked){
+   await saveAlias({
+    key:aliasKey(purchase.retailer,purchase.originalDescription),
+    retailer:purchase.retailer,
+    originalName:purchase.originalDescription,
+    productName:linked.name,
+    brand:purchase.brand,
+    packageSize:purchase.packageSize,
+    category:purchase.category,
+    productKey,
+    updatedAt:new Date().toISOString()
+   });
+  }
+ }
+ detected=[];
+ document.getElementById('reviewCard').classList.add('hidden');
+ document.getElementById('scanStatus').textContent='Purchases saved. Any linked products are now included in their price histories.';
+ await refresh();
+ await refreshProducts();
+}
 async function addManual(){let name=document.getElementById('manualName').value.trim(),price=Number(document.getElementById('manualPrice').value);if(!name||!(price>0)){alert('Enter an item and a valid amount.');return}await add({name,price,category:document.getElementById('manualCat').value,date:document.getElementById('manualDate').value||new Date().toISOString().slice(0,10),source:'manual'});document.getElementById('manualName').value='';document.getElementById('manualPrice').value='';refresh();alert('Purchase saved.')}
 async function refresh(){let a=await all(),now=new Date(),month=now.toISOString().slice(0,7),m=a.filter(x=>(x.date||'').startsWith(month));document.getElementById('monthTotal').textContent=money(m.reduce((s,x)=>s+x.price,0));
  for(let [cat,id] of [['Groceries','groceryTotal'],['Cleaning supplies','cleanTotal'],['Household consumables','consTotal'],['Other','otherTotal']])document.getElementById(id).textContent=money(m.filter(x=>x.category===cat).reduce((s,x)=>s+x.price,0));
@@ -209,6 +261,5 @@ async function clearData(){if(!confirm('Permanently delete all purchases and lea
 document.getElementById('manualDate').value=new Date().toISOString().slice(0,10);
 if(document.getElementById('proxyUrl'))document.getElementById('proxyUrl').value=localStorage.getItem('ledgerProductProxy')||'';
 openDB().then(refresh).catch(e=>alert('Local database unavailable: '+e.message));
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
-</script>
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));</script>
 </body></html>

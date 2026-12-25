@@ -37,3 +37,6 @@ The existing `worker.js` is unchanged. You do not need to redeploy it for versio
 - The app does not yet connect directly to Walmart, Kroger, Fresh Thyme, Target, or Amazon retailer APIs.
 - Product catalog coverage varies.
 - Export a JSON backup regularly. Clearing website data or losing the device can remove local records.
+
+
+Version 0.5: hardens receipt-to-product linking when saving scanned receipt items. Existing IndexedDB database and object-store names are unchanged; no data reset is performed.
